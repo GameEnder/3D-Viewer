@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/viewer-scene", "crates/viewer-render", "crates/viewer-app"]
+members = ["crates/viewer-scene", "crates/viewer-render", "crates/viewer-app", "crates/viewer-thumbnail"]
 
 [profile.release]
 strip = true

@@ -203,12 +203,12 @@ pub fn about_dialog(ctx: &egui::Context, open: &mut bool) {
         });
 }
 
-/// Preferences dialog (Edit → Preferences): Windows file association
-/// management. Shows the current registration status and offers
-/// register / unregister buttons. On non-Windows, the dialog shows a note.
+/// Preferences dialog (Edit → Preferences): previews and file associations.
 #[derive(Default)]
 pub struct PreferencesState {
     pub open: bool,
+    #[cfg(windows)]
+    preview_error: Option<String>,
     /// Result message from the last register/unregister action.
     pub message: Option<Result<String, String>>,
 }
@@ -222,6 +222,24 @@ pub fn preferences_dialog(ctx: &egui::Context, s: &mut PreferencesState) {
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
         .show(ctx, |ui| {
+            #[cfg(windows)]
+            {
+                ui.heading("File Explorer");
+                let mut enabled = crate::thumbnails::enabled();
+                if ui
+                    .checkbox(&mut enabled, "Show model previews in File Explorer")
+                    .changed()
+                {
+                    s.preview_error = crate::thumbnails::set_enabled(enabled)
+                        .err()
+                        .map(|err| format!("Could not save preview setting: {err}"));
+                }
+                if let Some(error) = &s.preview_error {
+                    ui.colored_label(ui.style().visuals.error_fg_color, error);
+                }
+                ui.weak("Requires the MSI. Windows may keep cached previews.");
+                ui.separator();
+            }
             ui.heading("File Associations");
             ui.add_space(4.0);
 

@@ -102,6 +102,13 @@ fn loads_ascii_ply_with_colors_and_normals() {
 
 #[test]
 fn loads_binary_little_endian_ply() {
+    assert_eq!(
+        viewer_scene::load_preview("ply", &binary_ply_rgb_triangle())
+            .unwrap()
+            .meshes
+            .len(),
+        1
+    );
     let dir = std::env::temp_dir().join("viewer-ply-tests");
     std::fs::create_dir_all(&dir).unwrap();
     let p = dir.join("bin.ply");

@@ -5,7 +5,7 @@
 #[test]
 #[ignore = "GPU tuning diagnostic; --ignored --nocapture"]
 fn plant_lighting_fill_search() {
-    let path = std::path::Path::new(r"C:\Users\Steven\Desktop\plant_small.fbx");
+    let path = std::path::Path::new("../../local-models/plant_small.fbx");
     if !path.exists() {
         eprintln!("skipping: plant_small.fbx absent");
         return;

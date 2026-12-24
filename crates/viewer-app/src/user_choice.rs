@@ -21,7 +21,7 @@
 //! recreate it (fresh key = writable DACL), read its last-write, compute
 //! the hash, then write `Hash` FIRST and `ProgId` SECOND.
 
-/// The Windows-experience magic string (v1.8.3, stage >= 0x648).
+/// The Windows-experience magic string.
 pub const MAGIC: &str =
     "user choice set via windows user experience {d18b6dd5-6124-4341-9318-804003bafa0b}";
 
@@ -248,37 +248,21 @@ pub fn user_choice_hash(ext: &str, sid: &str, progid: &str, ft_minute: u64) -> S
 mod tests {
     use super::*;
 
-    const SID: &str = "S-1-5-21-3708609648-1742982103-4094751306-1001";
-
-    // Vectors captured on this machine (Windows 11 build 26200):
-    //(ext, progid, key last-write FILETIME, resulting Hash).
     #[test]
-    fn reproduces_setuser_vectors() {
-        let vectors: &[(&str, &str, u64, &str)] = &[
-            (
-                ".zzzbb1",
-                "3DViewer.Rust",
-                134366643983915137,
-                "6mFS/7Yrku4=",
-            ),
-            (
-                ".zzzbb2",
-                "Fake.Prog.Test",
-                134366645823398562,
-                "ZMwSpNgWcmg=",
-            ),
-            (
-                ".zzzbb1",
-                "3DViewer.Rust",
-                134366645828909066,
-                "WTpNAn20dSs=",
-            ),
-            (".glb", "3DViewer.Rust", 134366659162539079, "CPrLI/XM7hI="),
-        ];
-        for (ext, progid, ft, expected) in vectors {
-            let got = user_choice_hash(ext, SID, progid, filetime_to_minute(*ft));
-            assert_eq!(got, *expected, "mismatch for {ext}/{progid} @ ft={ft}");
-        }
+    fn synthetic_choice_uses_minute_precision() {
+        // Synthetic inputs only: never commit account IDs or registry captures.
+        const MINUTE: u64 = 600_000_000;
+        let timestamp = 200_000_000 * MINUTE;
+        let value = |time| {
+            user_choice_hash(
+                ".example",
+                "test-account",
+                "Example.Viewer",
+                filetime_to_minute(time),
+            )
+        };
+        assert_eq!(value(timestamp), value(timestamp + MINUTE - 1));
+        assert_ne!(value(timestamp), value(timestamp + MINUTE));
     }
 
     /// Field verification: writes real Windows defaults for all supported

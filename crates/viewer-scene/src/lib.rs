@@ -11,6 +11,7 @@ pub use aabb::Aabb;
 pub use anim_eval::evaluate;
 pub use animation::{Animation, Channel, Interpolation, Keyframes, TrsProperty};
 pub use error::LoadError;
+pub use loaders::load_preview;
 pub use normalize::{compute_normals, normalize, world_transforms};
 pub use scene::{AlphaMode, Image, Material, Mesh, Node, Scene, Trs};
 pub use skinning::Skin;

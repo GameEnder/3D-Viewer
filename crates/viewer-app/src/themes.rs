@@ -362,8 +362,10 @@ mod thumbnail_dump {
     use egui_wgpu::wgpu;
 
     #[test]
-    #[ignore = "dump theme thumbnails to %TEMP%\\opencode"]
+    #[ignore = "dump theme thumbnails to the system temporary directory"]
     fn dump() {
+        let output = std::env::temp_dir().join("3d-viewer-tests");
+        std::fs::create_dir_all(&output).unwrap();
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
@@ -402,11 +404,8 @@ mod thumbnail_dump {
                     },
                 },
             );
-            img.save(format!(
-                r"C:\Users\Steven\AppData\Local\Temp\opencode\thumb-{}.png",
-                theme.name
-            ))
-            .unwrap();
+            img.save(output.join(format!("thumb-{}.png", theme.name)))
+                .unwrap();
         }
     }
 }

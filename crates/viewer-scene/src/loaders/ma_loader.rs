@@ -138,6 +138,45 @@ fn clean_name(s: &str) -> &str {
     s.strip_prefix('|').unwrap_or(s)
 }
 
+// Absolute assignments resolve the earliest definition seen so far. Parent
+// resolution below deliberately uses the last definition in the entire file.
+#[derive(Default)]
+struct AssignmentIndex(std::collections::HashMap<String, usize>);
+impl AssignmentIndex {
+    fn register(&mut self, name: &str, index: usize) {
+        self.0.entry(name.to_owned()).or_insert(index);
+    }
+    fn lookup(&self, name: &str) -> Option<usize> {
+        self.0.get(clean_name(name)).copied()
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn assignment_index_preserves_first_defined_target() {
+    let mut names = AssignmentIndex::default();
+    assert_eq!(names.lookup("|cube"), None);
+    names.register("cube", 4);
+    names.register("cube", 5);
+    assert_eq!(names.lookup("|cube"), Some(4));
+}
+
+pub(super) fn preview(bytes: &[u8]) -> Result<Scene, LoadError> {
+    let text = std::str::from_utf8(bytes).map_err(|_| bad("invalid encoding"))?;
+    let options = ParseOptions {
+        budgets: ParseBudgets {
+            max_nesting_depth: 64,
+            max_tokens: 2_000_000,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    build(
+        Path::new("preview"),
+        maya_mel::parse_source_with_options(text, options),
+    )
+}
+
 pub fn load(path: &Path) -> Result<Scene, LoadError> {
     // Unlimited budgets: real .ma scenes can be huge, and every array is
     // bounds-checked during extraction anyway.
@@ -147,6 +186,10 @@ pub fn load(path: &Path) -> Result<Scene, LoadError> {
     };
     let parsed = parse_file_with_options(path, options)
         .map_err(|e| bad(&format!("cannot read scene: {e}")))?;
+    build(path, parsed)
+}
+
+fn build(path: &Path, parsed: maya_mel::Parse) -> Result<Scene, LoadError> {
     if let Some(err) = parsed.errors.first() {
         return Err(bad(&format!(
             "parse error at offset {}: {}",
@@ -158,6 +201,7 @@ pub fn load(path: &Path) -> Result<Scene, LoadError> {
     let src = parsed.source_view();
 
     let mut nodes: Vec<MaNode> = Vec::new();
+    let mut assignments = AssignmentIndex::default();
     // Index of the node a relative `setAttr` targets (last created node).
     let mut current: Option<usize> = None;
     // Rotate channels are degrees unless currentUnit says otherwise.
@@ -176,16 +220,20 @@ pub fn load(path: &Path) -> Result<Scene, LoadError> {
             }
             Some(MayaSpecializedCommand::CreateNode(cn)) => {
                 let node = register_node(cn, src, &mut nodes);
+                if let Some(name) = &nodes[node].name {
+                    assignments.register(name, node);
+                }
                 current = Some(node);
             }
             Some(MayaSpecializedCommand::SetAttr(sa)) => {
-                apply_set_attr(sa, src, &mut nodes, current, &mut warnings)?;
+                apply_set_attr(sa, src, &mut nodes, current, &assignments, &mut warnings)?;
             }
             _ => {}
         }
     }
 
     // ---- resolve node name -> index for parent lookups ----
+    drop(assignments);
     let by_name: std::collections::HashMap<String, usize> = nodes
         .iter()
         .enumerate()
@@ -267,6 +315,7 @@ fn apply_set_attr(
     src: SourceView<'_>,
     nodes: &mut [MaNode],
     current: Option<usize>,
+    assignments: &AssignmentIndex,
     warnings: &mut Vec<String>,
 ) -> Result<(), LoadError> {
     let Some(attr_path) = sa.attr_path.as_ref().and_then(|i| text(i, src)) else {
@@ -285,8 +334,7 @@ fn apply_set_attr(
         // Absolute "node.attr": resolve the node by name.
         match attr_path.rsplit_once('.') {
             Some((node_name, attr)) => {
-                let name = clean_name(node_name);
-                match nodes.iter().position(|n| n.name.as_deref() == Some(name)) {
+                match assignments.lookup(node_name) {
                     Some(i) => (i, attr),
                     None => return Ok(()), // unknown target: ignore silently
                 }
@@ -491,7 +539,7 @@ fn parse_vector_array(values: &[&str]) -> Result<Vec<[f32; 3]>, LoadError> {
     }
     let count = nums[0] as usize;
     let data = &nums[1..];
-    if data.len() < count * 3 {
+    if data.len() / 3 < count {
         return Err(bad(&format!(
             "vertex array declares {count} entries but holds only {}",
             data.len() / 3
@@ -536,7 +584,7 @@ fn parse_float2_array(values: &[&str]) -> Result<Vec<[f32; 2]>, LoadError> {
     }
     let count = nums[0] as usize;
     let data = &nums[1..];
-    if data.len() < count * 2 {
+    if data.len() / 2 < count {
         return Err(bad(&format!(
             "UV point array declares {count} entries but holds only {}",
             data.len() / 2
@@ -563,7 +611,10 @@ fn parse_poly_faces(values: &[&str]) -> Result<Vec<FaceRecord>, LoadError> {
             "f" => {
                 i += 1;
                 let count = next_int(values, &mut i, "face edge count")?;
-                let mut refs = Vec::with_capacity(count.max(0) as usize);
+                if count as usize > values.len() - i {
+                    return Err(bad("invalid face edge count"));
+                }
+                let mut refs = Vec::with_capacity(count as usize);
                 for _ in 0..count {
                     refs.push(next_int(values, &mut i, "face edge ref")?);
                 }
@@ -575,7 +626,10 @@ fn parse_poly_faces(values: &[&str]) -> Result<Vec<FaceRecord>, LoadError> {
                 i += 1;
                 let _set = next_int(values, &mut i, "mu uv set")?;
                 let count = next_int(values, &mut i, "mu count")?;
-                let mut uvs = Vec::with_capacity(count.max(0) as usize);
+                if count as usize > values.len() - i {
+                    return Err(bad("invalid UV count"));
+                }
+                let mut uvs = Vec::with_capacity(count as usize);
                 for _ in 0..count {
                     uvs.push(next_int(values, &mut i, "mu uv index")? as usize);
                 }

@@ -10,6 +10,8 @@ mod file_assoc;
 mod paint;
 mod panels;
 mod themes;
+#[cfg(windows)]
+mod thumbnails;
 mod user_choice;
 
 fn main() -> eframe::Result<()> {

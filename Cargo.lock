@@ -4158,7 +4158,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "viewer-app"
-version = "0.1.0"
+version = "0.1.4"
 dependencies = [
  "eframe",
  "egui-wgpu",
@@ -4188,8 +4188,10 @@ dependencies = [
 name = "viewer-scene"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "byroredux-nif",
  "fbxcel-dom",
+ "flate2",
  "glam 0.30.10",
  "gltf",
  "image",
@@ -4198,6 +4200,17 @@ dependencies = [
  "thiserror 2.0.21",
  "tobj",
  "zip",
+]
+
+[[package]]
+name = "viewer-thumbnail"
+version = "0.1.0"
+dependencies = [
+ "glam 0.30.10",
+ "viewer-scene",
+ "windows",
+ "windows-core",
+ "winreg",
 ]
 
 [[package]]

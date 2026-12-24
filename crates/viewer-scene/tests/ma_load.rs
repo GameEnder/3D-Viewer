@@ -94,6 +94,17 @@ fn build_cube_scene() -> String {
     s
 }
 
+#[test]
+fn absolute_attributes_keep_first_match_and_ignore_unknown_targets() {
+    let src=build_cube_scene().replace("setAttr \".vt\"", "createNode transform -n \"pCubeShape1\";\nsetAttr \"missing.vt\" -type \"vectorArray\" 0;\nsetAttr \"pCubeShape1.vt\"")
+        .replace("setAttr \".ed\"","setAttr \"pCubeShape1.ed\"")
+        .replace("setAttr \".uvpt\"","setAttr \"pCubeShape1.uvpt\"")
+        .replace("setAttr \".fc","setAttr \"pCubeShape1.fc");
+    let scene = viewer_scene::load_preview("ma", src.as_bytes()).unwrap();
+    let original = viewer_scene::load_preview("ma", build_cube_scene().as_bytes()).unwrap();
+    assert_eq!(scene.meshes[0].positions, original.meshes[0].positions);
+}
+
 /// The cube's 8 corners after T(1,2,3) * Ry(90deg) * S(2), hand-computed:
 /// scale, then rotate (x,z)->(z,-x), then translate.
 const EXPECTED_CORNERS: [[f32; 3]; 8] = [
@@ -115,6 +126,13 @@ fn temp_path(name: &str) -> std::path::PathBuf {
 
 #[test]
 fn loads_maya_ascii_cube_with_transform_and_uvs() {
+    assert_eq!(
+        viewer_scene::load_preview("ma", build_cube_scene().as_bytes())
+            .unwrap()
+            .meshes
+            .len(),
+        1
+    );
     let path = temp_path("cube.ma");
     std::fs::write(&path, build_cube_scene()).unwrap();
     let scene = viewer_scene::load(&path).unwrap();
@@ -198,12 +216,12 @@ fn signed_volume(positions: &[[f32; 3]]) -> f32 {
     sum / 6.0
 }
 
-/// Compare the .ma against the same model as .fbx (both on the author's
-/// Desktop; auto-skips when absent). Diagnostic for the display mismatch.
+/// Compare the .ma against the same model as .fbx (both in
+/// local-models/; auto-skips when absent). Diagnostic for the display mismatch.
 #[test]
 fn compare_ma_against_fbx_reference() {
-    let fbx = std::path::Path::new(r"C:\Users\Steven\Desktop\plant_small.fbx");
-    let ma = std::path::Path::new(r"C:\Users\Steven\Desktop\plant_small.ma");
+    let fbx = std::path::Path::new("../../local-models/plant_small.fbx");
+    let ma = std::path::Path::new("../../local-models/plant_small.ma");
     if !fbx.exists() || !ma.exists() {
         eprintln!("skipping (absent)");
         return;

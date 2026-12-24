@@ -5,7 +5,7 @@
 #[test]
 #[ignore = "GPU tuning diagnostic; --ignored --nocapture"]
 fn bee_lighting_fill_search() {
-    let path = std::path::Path::new(r"C:\Users\Steven\Desktop\Bee.glb");
+    let path = std::path::Path::new("../../local-models/Bee.glb");
     if !path.exists() {
         eprintln!("skipping: Bee.glb absent");
         return;

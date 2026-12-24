@@ -4,7 +4,7 @@
 #[test]
 #[ignore = "material diagnostic; --ignored --nocapture"]
 fn plant_and_bee_albedos() {
-    let plant = std::path::Path::new(r"C:\Users\Steven\Desktop\plant_small.fbx");
+    let plant = std::path::Path::new("../../local-models/plant_small.fbx");
     if plant.exists() {
         let scene = viewer_scene::load(plant).expect("plant loads");
         eprintln!("plant_small.fbx: {} materials", scene.materials.len());
@@ -21,7 +21,7 @@ fn plant_and_bee_albedos() {
             );
         }
     }
-    let bee = std::path::Path::new(r"C:\Users\Steven\Desktop\Bee.glb");
+    let bee = std::path::Path::new("../../local-models/Bee.glb");
     if bee.exists() {
         let scene = viewer_scene::load(bee).expect("bee loads");
         eprintln!("Bee.glb: {} materials", scene.materials.len());

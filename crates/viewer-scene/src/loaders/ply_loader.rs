@@ -26,11 +26,25 @@ const FMT: &str = "PLY";
 
 pub fn load(path: &Path) -> Result<Scene, LoadError> {
     let bytes = std::fs::read(path)?;
-    let header = parse_header(&bytes)?;
+    from_bytes(path, &bytes, false)
+}
+
+pub(super) fn from_bytes(path: &Path, bytes: &[u8], preview: bool) -> Result<Scene, LoadError> {
+    let header = parse_header(bytes)?;
+    let limit = if preview { 6_000_000 } else { usize::MAX };
+    if preview
+        && header
+            .elements
+            .iter()
+            .try_fold(0usize, |n, e| n.checked_add(e.count))
+            .is_none_or(|total| total > limit)
+    {
+        return Err(bad("too many records"));
+    }
     let data = if header.format == Format::Ascii {
-        parse_ascii(&bytes, &header)?
+        parse_ascii(bytes, &header, limit)?
     } else {
-        parse_binary(&bytes, &header)?
+        parse_binary(bytes, &header, limit)?
     };
     if data.positions.is_empty() {
         return Err(bad("no vertices found"));
@@ -327,7 +341,7 @@ fn fan(out: &mut Vec<u32>, v: &[u32]) {
 /// header's declared order. `vertex` records pull out the fields we know
 /// by name; `face` records read count + that many indices and triangulate;
 /// anything else is skipped with the hang-guard below.
-fn parse_ascii(bytes: &[u8], header: &Header) -> Result<PlyData, LoadError> {
+fn parse_ascii(bytes: &[u8], header: &Header, limit: usize) -> Result<PlyData, LoadError> {
     let text = std::str::from_utf8(&bytes[header.body..])
         .map_err(|_| bad("invalid UTF-8 in ASCII body"))?;
     let mut toks = text.split_ascii_whitespace();
@@ -385,6 +399,9 @@ fn parse_ascii(bytes: &[u8], header: &Header) -> Result<PlyData, LoadError> {
                 for _ in 0..elem.count {
                     let ctok = toks.next().ok_or_else(|| bad("truncated face data"))?;
                     let n = num(ctok, count)? as usize;
+                    if n.saturating_sub(2) > (limit - data.indices.len()) / 3 {
+                        return Err(bad("too many triangles"));
+                    }
                     let mut verts = Vec::new();
                     for _ in 0..n {
                         let itok = toks.next().ok_or_else(|| bad("truncated face data"))?;
@@ -452,7 +469,7 @@ fn read_num(bytes: &[u8], off: usize, t: Scalar) -> Result<f64, LoadError> {
 /// Vertex records are a fixed stride (sum of scalar sizes), so the cursor
 /// advances by the stride even over properties we do not consume; face
 /// records are count-prefixed and walked one index at a time.
-fn parse_binary(bytes: &[u8], header: &Header) -> Result<PlyData, LoadError> {
+fn parse_binary(bytes: &[u8], header: &Header, limit: usize) -> Result<PlyData, LoadError> {
     let mut off = header.body;
     let mut data = PlyData::default();
     for elem in &header.elements {
@@ -518,6 +535,9 @@ fn parse_binary(bytes: &[u8], header: &Header) -> Result<PlyData, LoadError> {
                 };
                 for _ in 0..elem.count {
                     let n = read_num(bytes, off, count)? as usize;
+                    if n.saturating_sub(2) > (limit - data.indices.len()) / 3 {
+                        return Err(bad("too many triangles"));
+                    }
                     off += count.size();
                     let mut verts = Vec::new();
                     for _ in 0..n {

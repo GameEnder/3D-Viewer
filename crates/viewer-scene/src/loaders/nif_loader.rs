@@ -22,16 +22,70 @@ use byroredux_nif::types::NiTransform;
 
 pub fn load(path: &Path) -> Result<Scene, LoadError> {
     let bytes = std::fs::read(path).map_err(LoadError::Io)?;
+    from_bytes(path, &bytes, false)
+}
+
+pub(super) fn from_bytes(path: &Path, bytes: &[u8], preview: bool) -> Result<Scene, LoadError> {
+    if preview {
+        // Limit the block table before the library allocates one entry per
+        // block. Version gates mirror NifHeader::parse, including legacy NIF.
+        use byroredux_nif::version::NifVersion;
+        let start = bytes
+            .iter()
+            .take(256)
+            .position(|&b| b == b'\n')
+            .ok_or_else(super::invalid_preview)?
+            + 1;
+        let word = |i: usize| -> Result<u32, LoadError> {
+            let raw = bytes.get(i..i + 4).ok_or_else(super::invalid_preview)?;
+            Ok(u32::from_le_bytes(raw.try_into().unwrap()))
+        };
+        let version = NifVersion(word(start)?);
+        let count = start
+            + 4
+            + usize::from(version >= NifVersion::V20_0_0_3)
+            + 4 * usize::from(version >= NifVersion::V10_0_1_8);
+        if word(count)? > 100_000 {
+            return Err(super::invalid_preview());
+        }
+    }
     let name = path
         .file_name()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
 
-    let nif = byroredux_nif::parse_nif(&bytes).map_err(|e| LoadError::Parse {
+    let nif = byroredux_nif::parse_nif(bytes).map_err(|e| LoadError::Parse {
         format: "NIF",
         detail: format!("{e}"),
     })?;
 
+    if preview {
+        // Validate the graph iteratively before the recursive viewer traversal.
+        let root = nif.root_index.ok_or_else(super::invalid_preview)?;
+        let mut stack = vec![(root, 0)];
+        let mut visited = std::collections::HashSet::new();
+        let mut data = std::collections::HashSet::new();
+        while let Some((i, depth)) = stack.pop() {
+            if i >= nif.len() || depth > 64 || !visited.insert(i) || nif.truncated {
+                return Err(super::invalid_preview());
+            }
+            if let Some(node) = nif.get_as::<NiNode>(i) {
+                if stack.len() + node.children.len() > 100_000 {
+                    return Err(super::invalid_preview());
+                }
+                stack.extend(
+                    node.children
+                        .iter()
+                        .filter_map(|c| c.index().map(|id| (id, depth + 1))),
+                );
+            }
+            if let Some(shape) = nif.get_as::<NiTriShape>(i)
+                && !data.insert(shape.data_ref.index())
+            {
+                return Err(super::invalid_preview());
+            }
+        }
+    }
     let mut scene = Scene::new(name);
     scene.materials.push(Material::default_pbr());
 
@@ -57,6 +111,7 @@ pub fn load(path: &Path) -> Result<Scene, LoadError> {
             &mut scene,
             &mut mesh_count,
             &mut warnings,
+            preview,
         );
     } else {
         // No root index: scan every block for geometry as a fallback.
@@ -68,6 +123,7 @@ pub fn load(path: &Path) -> Result<Scene, LoadError> {
                 &mut scene,
                 &mut mesh_count,
                 &mut warnings,
+                preview,
             );
         }
     }
@@ -95,6 +151,7 @@ fn walk(
     scene: &mut Scene,
     mesh_count: &mut usize,
     warnings: &mut Vec<String>,
+    preview: bool,
 ) {
     // NiTriShape (and NiTriStrips, which shares its serialization):
     // a mesh whose geometry lives in a separate data block.
@@ -105,13 +162,18 @@ fn walk(
         };
         let added = if let Some(data) = nif.get_as::<NiTriShapeData>(data_idx) {
             push_mesh(
-                &shape_name(shape),
+                (!preview).then(|| shape_name(shape)),
                 tri_list_mesh(data, world),
                 scene,
                 warnings,
             )
         } else if let Some(data) = nif.get_as::<NiTriStripsData>(data_idx) {
-            push_mesh(&shape_name(shape), strip_mesh(data, world), scene, warnings)
+            push_mesh(
+                (!preview).then(|| shape_name(shape)),
+                strip_mesh(data, world),
+                scene,
+                warnings,
+            )
         } else {
             false
         };
@@ -121,7 +183,7 @@ fn walk(
     else if let Some(shape) = nif.get_as::<BsTriShape>(block_idx) {
         let world = parent_world * byro_transform(&shape.av.transform);
         let added = push_mesh(
-            &shape_name_bs(shape),
+            (!preview).then(|| shape_name_bs(shape)),
             bs_tri_mesh(shape, world),
             scene,
             warnings,
@@ -133,7 +195,7 @@ fn walk(
         let world = parent_world * byro_transform(&node.av.transform);
         for child_ref in &node.children {
             if let Some(child_idx) = child_ref.index() {
-                walk(nif, child_idx, world, scene, mesh_count, warnings);
+                walk(nif, child_idx, world, scene, mesh_count, warnings, preview);
             }
         }
     }
@@ -142,19 +204,22 @@ fn walk(
 /// Add a mesh (already world-transformed) to the scene under the root node.
 /// Returns true when the mesh was accepted.
 fn push_mesh(
-    node_name: &str,
+    node_name: Option<String>,
     mesh: Result<Mesh, String>,
     scene: &mut Scene,
     warnings: &mut Vec<String>,
 ) -> bool {
     match mesh {
         Ok(mesh) => {
-            let node = scene.add_node(scene.root, Trs::identity(), Some(node_name.to_string()));
+            let node = scene.add_node(scene.root, Trs::identity(), node_name);
             let mi = scene.add_mesh(mesh);
             scene.nodes[node].meshes.push(mi);
             true
         }
         Err(e) => {
+            let Some(node_name) = node_name else {
+                return false;
+            };
             if !node_name.is_empty() {
                 warnings.push(format!("{node_name}: {e}"));
             } else {

@@ -14,3 +14,5 @@ zip.workspace = true
 quick-xml.workspace = true
 fbxcel-dom.workspace = true
 maya-mel.workspace = true
+base64 = "0.13"
+flate2 = "1"

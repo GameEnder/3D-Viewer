@@ -7,7 +7,7 @@
 #   2. chocolatey install ("C:\Program Files (x86)\WiX Toolset 3.14\bin")
 #   3. portable WiX download (set $WixBin to its bin folder if needed)
 param(
-    # Portable WiX bin folder, e.g. "$env:TEMP\opencode\wix314\bin"
+    # Portable WiX bin folder, e.g. "$env:TEMP\wix314\bin"
     [string]$WixBin = ""
 )
 
@@ -39,10 +39,10 @@ $version = $Matches[1]
 Write-Output "Version: $version"
 
 # --- build the app ----------------------------------------------------------
-Write-Output 'Building viewer.exe (release)...'
+Write-Output 'Building viewer.exe and viewer_thumbnail.dll (release)...'
 Push-Location $root
 try {
-    & cargo build --release -p viewer-app
+    & cargo build --release -p viewer-app -p viewer-thumbnail
     if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
 } finally { Pop-Location }
 

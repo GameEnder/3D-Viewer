@@ -29,6 +29,135 @@ use crate::animation::{Animation, Channel, Interpolation, Keyframes, TrsProperty
 use crate::error::LoadError;
 use crate::scene::{AlphaMode, Image, Material, Mesh, Scene, Trs};
 
+/// Parse the document without `import`: never resolve URLs, paths or images.
+pub(super) fn preview(bytes: &[u8]) -> Result<Scene, LoadError> {
+    use super::invalid_preview as bad;
+    use gltf::buffer::Source;
+    if bytes.starts_with(b"glTF")
+        && (bytes.len() < 12 || bytes[8..12] != (bytes.len() as u32).to_le_bytes())
+    {
+        return Err(bad());
+    }
+    // Bound structural expansion before serde constructs large collections.
+    // Embedded base64 consumes no braces or commas beyond its URI prefix.
+    let json = if bytes.starts_with(b"glTF") {
+        let len =
+            u32::from_le_bytes(bytes.get(12..16).ok_or_else(bad)?.try_into().unwrap()) as usize;
+        bytes.get(20..20 + len).ok_or_else(bad)?
+    } else {
+        bytes
+    };
+    if json.iter().filter(|&&b| b == b'{').take(200_001).count() > 200_000
+        || json.iter().filter(|&&b| b == b',').take(1_000_001).count() > 1_000_000
+    {
+        return Err(bad());
+    }
+    let mut file = gltf::Gltf::from_slice(bytes).map_err(|_| bad())?;
+    let doc = file.document;
+    let mut buffers = Vec::new();
+    for buffer in doc.buffers() {
+        let data = match buffer.source() {
+            Source::Bin => file.blob.take().ok_or_else(bad)?,
+            Source::Uri(uri) => {
+                let Some((header, data)) = uri.split_once(',') else {
+                    buffers.push(Vec::new());
+                    continue;
+                };
+                if !matches!(
+                    header,
+                    "data:application/octet-stream;base64"
+                        | "data:application/gltf-buffer;base64"
+                        | "data:;base64"
+                ) {
+                    buffers.push(Vec::new());
+                    continue;
+                }
+                base64::decode(data).map_err(|_| bad())?
+            }
+        };
+        if data.len() < buffer.length() {
+            return Err(bad());
+        }
+        buffers.push(data);
+    }
+    let mut scene = Scene::new("preview".into());
+    scene.materials.push(Material::default_pbr());
+    let roots = doc
+        .default_scene()
+        .or_else(|| doc.scenes().next())
+        .ok_or_else(bad)?;
+    let mut queue: VecDeque<_> = roots.nodes().map(|n| (n, scene.root)).collect();
+    let mut seen = vec![false; doc.nodes().len()];
+    let mut meshes = vec![None; doc.meshes().len()];
+    let mut budget = 6_000_000usize;
+    while let Some((node, parent)) = queue.pop_front() {
+        if std::mem::replace(&mut seen[node.index()], true) {
+            return Err(bad());
+        }
+        let (t, r, s) = node.transform().decomposed();
+        let id = scene.add_node(
+            parent,
+            Trs {
+                translation: t.into(),
+                rotation: Quat::from_array(r),
+                scale: s.into(),
+            },
+            None,
+        );
+        queue.extend(node.children().map(|n| (n, id)));
+        let Some(mesh) = node.mesh() else { continue };
+        let slot = &mut meshes[mesh.index()];
+        if slot.is_none() {
+            let mut ids = Vec::new();
+            for p in mesh
+                .primitives()
+                .filter(|p| p.mode() == gltf::mesh::Mode::Triangles)
+            {
+                let pos = p.get(&gltf::Semantic::Positions).ok_or_else(bad)?;
+                for a in std::iter::once(pos).chain(p.indices()) {
+                    budget = budget.checked_sub(a.count()).ok_or_else(bad)?;
+                    let view = a.view().ok_or_else(bad)?;
+                    let end = view.offset().checked_add(view.length()).ok_or_else(bad)?;
+                    let stride = view.stride().unwrap_or(a.size());
+                    if a.sparse().is_some()
+                        || a.count() == 0
+                        || stride < a.size()
+                        || end > buffers[view.buffer().index()].len()
+                        || (a.count() - 1)
+                            .checked_mul(stride)
+                            .and_then(|n| n.checked_add(a.size()))
+                            .and_then(|n| n.checked_add(a.offset()))
+                            .is_none_or(|n| n > view.length())
+                    {
+                        return Err(bad());
+                    }
+                }
+                let reader = p.reader(|b| Some(buffers[b.index()].as_slice()));
+                let positions = reader.read_positions().ok_or_else(bad)?.collect::<Vec<_>>();
+                let indices = if p.indices().is_some() {
+                    reader.read_indices().ok_or_else(bad)?.into_u32().collect()
+                } else {
+                    (0..positions.len() as u32).collect()
+                };
+                ids.push(scene.add_mesh(Mesh {
+                    positions,
+                    indices,
+                    normals: vec![],
+                    uvs: vec![],
+                    joints: vec![],
+                    weights: vec![],
+                    material: 0,
+                }));
+            }
+            *slot = Some(ids);
+        }
+        let ids = slot.as_ref().unwrap();
+        budget = budget.checked_sub(ids.len()).ok_or_else(bad)?;
+        scene.nodes[id].meshes.clone_from(ids);
+    }
+    Ok(scene)
+}
+
 /// Placeholder for a texture that exists in the material but failed to
 /// decode — loud, unmistakable, and keeps the GPU path branch-free.
 const MAGENTA: [u8; 4] = [255, 0, 255, 255];

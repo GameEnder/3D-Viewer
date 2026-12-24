@@ -188,7 +188,7 @@ Expected: all pass; prints "viewer scaffold".
 
 ```bash
 git add Cargo.toml Cargo.lock crates
-git -c user.name="Steven" -c user.email="steven@local" commit -m "chore: scaffold three-crate workspace"
+git commit -m "chore: scaffold three-crate workspace"
 ```
 
 ---
@@ -363,7 +363,7 @@ Run: `cargo fmt && cargo clippy --workspace --all-targets -- -D warnings && carg
 
 ```bash
 git add crates/viewer-app
-git -c user.name="Steven" -c user.email="steven@local" commit -m "feat: eframe window shell with wgpu paint callback"
+git commit -m "feat: eframe window shell with wgpu paint callback"
 ```
 
 ---
@@ -659,7 +659,7 @@ Run: `cargo fmt && cargo clippy --workspace --all-targets -- -D warnings && carg
 
 ```bash
 git add crates/viewer-scene
-git -c user.name="Steven" -c user.email="steven@local" commit -m "feat: scene core types (Scene/Node/Mesh/Material/Animation)"
+git commit -m "feat: scene core types (Scene/Node/Mesh/Material/Animation)"
 ```
 
 
@@ -1144,7 +1144,7 @@ Run: `cargo fmt && cargo clippy --workspace --all-targets -- -D warnings && carg
 
 ```bash
 git add crates/viewer-scene
-git -c user.name="Steven" -c user.email="steven@local" commit -m "feat: glTF/GLB loader with animations and dispatch"
+git commit -m "feat: glTF/GLB loader with animations and dispatch"
 ```
 
 
@@ -1384,7 +1384,7 @@ Run: `cargo fmt && cargo clippy --workspace --all-targets -- -D warnings && carg
 
 ```bash
 git add crates/viewer-scene
-git -c user.name="Steven" -c user.email="steven@local" commit -m "feat: model normalization, world transforms, smooth normals"
+git commit -m "feat: model normalization, world transforms, smooth normals"
 ```
 
 ---
@@ -1529,7 +1529,7 @@ Expected: 3 camera tests pass.
 
 ```bash
 git add crates/viewer-app/src/camera.rs crates/viewer-app/src/main.rs
-git -c user.name="Steven" -c user.email="steven@local" commit -m "feat: orbit camera matching original spherical model"
+git commit -m "feat: orbit camera matching original spherical model"
 ```
 
 
@@ -2097,7 +2097,7 @@ Run: `cargo fmt && cargo clippy --workspace --all-targets -- -D warnings && carg
 
 ```bash
 git add crates
-git -c user.name="Steven" -c user.email="steven@local" commit -m "feat: PBR renderer with HDR tonemap and egui-wgpu integration"
+git commit -m "feat: PBR renderer with HDR tonemap and egui-wgpu integration"
 ```
 
 
@@ -2267,7 +2267,7 @@ Verify: [ ] model loads with spinner; [ ] sits on a soft radial-gradient ground 
 
 ```bash
 cargo fmt && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
-git add crates && git -c user.name="Steven" -c user.email="steven@local" commit -m "feat: ground plane, async loading, file open — M2 complete"
+git add crates && git commit -m "feat: ground plane, async loading, file open — M2 complete"
 ```
 
 ---
@@ -2313,7 +2313,7 @@ Run with a test model. Verify: model casts 3 soft shadows on the ground disc; sh
 
 ```bash
 cargo fmt && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
-git add crates && git -c user.name="Steven" -c user.email="steven@local" commit -m "feat: 512px per-light shadow maps with PCF"
+git add crates && git commit -m "feat: 512px per-light shadow maps with PCF"
 ```
 
 ---
@@ -2380,7 +2380,7 @@ Load an emissive/bright model (or temporarily boost exposure). Verify soft glow 
 
 ```bash
 cargo fmt && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
-git add crates && git -c user.name="Steven" -c user.email="steven@local" commit -m "feat: bloom threshold/blur chain at original 0.11 weight"
+git add crates && git commit -m "feat: bloom threshold/blur chain at original 0.11 weight"
 ```
 
 
@@ -2493,7 +2493,7 @@ App builds `FrameParams.lights` via `frame_lights(&THEMES[self.theme_idx], self.
 
 ```bash
 cargo fmt && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
-git add crates && git -c user.name="Steven" -c user.email="steven@local" commit -m "feat: 9 original lighting themes + lighting panel"
+git add crates && git commit -m "feat: 9 original lighting themes + lighting panel"
 ```
 
 ---
@@ -2533,7 +2533,7 @@ Settings panel section "Effects": checkboxes — Wireframe, Ground plane (defaul
 Verify wireframe overlay (dark lines over lit surfaces), grid lines over the ground disc, toolbar layout on the left edge.
 ```bash
 cargo fmt && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
-git add crates && git -c user.name="Steven" -c user.email="steven@local" commit -m "feat: wireframe/effects panel and left toolbar"
+git add crates && git commit -m "feat: wireframe/effects panel and left toolbar"
 ```
 
 ---
@@ -2585,7 +2585,7 @@ if let Some(path) = rfd::FileDialog::new()
 
 ```bash
 cargo fmt && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
-git add crates && git -c user.name="Steven" -c user.email="steven@local" commit -m "feat: turntable, camera/model panels, screenshot — M3 complete"
+git add crates && git commit -m "feat: turntable, camera/model panels, screenshot — M3 complete"
 ```
 
 
@@ -2745,7 +2745,7 @@ fn load_image(path: &Path) -> Result<Image, LoadError> {
 
 ```bash
 cargo fmt && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
-git add crates && git -c user.name="Steven" -c user.email="steven@local" commit -m "feat: OBJ+MTL loader"
+git add crates && git commit -m "feat: OBJ+MTL loader"
 ```
 
 ---
@@ -2916,7 +2916,7 @@ fn bad(what: &'static str) -> LoadError {
 
 ```bash
 cargo test -p viewer-scene && cargo fmt && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
-git add crates && git -c user.name="Steven" -c user.email="steven@local" commit -m "feat: STL binary+ascii loader"
+git add crates && git commit -m "feat: STL binary+ascii loader"
 ```
 
 ---
@@ -2989,7 +2989,7 @@ Follow the STL loader's file layout exactly (same structure/registration in mod.
 
 ```bash
 cargo test -p viewer-scene && cargo fmt && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
-git add crates && git -c user.name="Steven" -c user.email="steven@local" commit -m "feat: PLY ascii+binary loader"
+git add crates && git commit -m "feat: PLY ascii+binary loader"
 ```
 
 
@@ -3186,7 +3186,7 @@ Build the Task 4 fixture (`build_cube_glb(true)`), open it, press play: cube rot
 
 ```bash
 cargo fmt && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
-git add crates && git -c user.name="Steven" -c user.email="steven@local" commit -m "feat: glTF animation playback with animation bar"
+git add crates && git commit -m "feat: glTF animation playback with animation bar"
 ```
 
 ---
@@ -3232,7 +3232,7 @@ Manual smoke (all must pass):
 - [ ] **Step 3: Commit (M4 complete)**
 
 ```bash
-git add crates && git -c user.name="Steven" -c user.email="steven@local" commit -m "feat: error dialogs, status line, final polish — M4 complete"
+git add crates && git commit -m "feat: error dialogs, status line, final polish — M4 complete"
 ```
 
 ---
@@ -3257,7 +3257,7 @@ git add crates && git -c user.name="Steven" -c user.email="steven@local" commit 
 
 ```bash
 cargo test -p viewer-scene && cargo fmt && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
-git add Cargo.toml Cargo.lock crates && git -c user.name="Steven" -c user.email="steven@local" commit -m "feat: 3MF loader (stretch)"
+git add Cargo.toml Cargo.lock crates && git commit -m "feat: 3MF loader (stretch)"
 ```
 
 ---

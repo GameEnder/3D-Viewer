@@ -31,6 +31,28 @@ Microsoft 3D Viewer.
 | NIF | All Gamebryo/NetImmerse versions (Morrowind → Starfield) via ByroRedux |
 | MA | Maya ASCII scenes via [maya-mel]; mesh geometry (`.vt`/`.ed`/polyFaces) + transforms, UVs; Maya Binary (`.mb`) is not supported |
 
+## File Explorer previews (Windows x64)
+
+Install the MSI, close the viewer and choose **Large icons** in Explorer.
+The installer registers `viewer_thumbnail.dll` for vacant machine-wide
+thumbnail slots for GLB, glTF, OBJ, STL, PLY, 3MF, FBX, NIF and MA. Other
+handlers and per-user overrides can take precedence. The standalone EXE
+doesn't install the provider. Changing the default app is unnecessary.
+
+**Edit → Preferences → Show model previews in File Explorer** controls this
+provider for your Windows account (on by default). Windows caches thumbnails,
+so an existing preview can remain after disabling or uninstalling. Try a new
+file name and check that Explorer allows thumbnails. The viewer does not
+clear the Windows cache.
+
+Windows runs the provider in an isolated host. It renders geometry from the
+supplied stream with neutral lighting, without fetching external resources.
+Models requiring separate geometry (such as a glTF with a separate `.bin`)
+may show only an icon. FBX previews cover a static binary mesh subset;
+animation, skinning and scene transforms may differ from the viewer.
+Corrupt files, inputs over 64 MiB and models exceeding parser or rendering
+budgets (including triangle count and pixel work) fall back to an icon.
+
 ## Build and run
 
 ```sh
@@ -47,7 +69,22 @@ Release builds are standalone: static CRT, stripped, no runtime dependencies
 cargo build --release -p viewer-app
 ```
 
+For the x64 MSI, run `.\installer\build.ps1` with WiX 3.14 on PATH or
+pass `-WixBin <portable-tools-directory>`. This builds both release binaries.
+Use `.\tools\test-thumbnails.ps1 -Msi <path>` for read-only MSI checks and
+`.\tools\test-thumbnails.ps1 -Dll .\target\release\viewer_thumbnail.dll`
+for direct COM tests using a private temporary hive. See `tools/test-thumbnail-install.ps1`
+for the elevated, disposable-VM-only install and Explorer checks.
+In separate clean VMs, test `-DisposableVM -Msi <new>` alone, with
+`-Previous <0.1.0-msi>`, and with `-Previous <0.1.1-msi> -PreviousHasProvider`.
+The last case replaces one handler before upgrading and checks that the
+installer preserves it while retaining the viewer's other handlers.
+
 ## Tests
+
+Optional model diagnostics use `Bee.glb`, `plant_small.ma` and
+`plant_small.fbx` in `local-models/` at the repository root. This directory
+is ignored by Git. The regular test suite runs without those files.
 
 ```sh
 cargo test --workspace

@@ -276,6 +276,20 @@ fn temp_path(name: &str) -> std::path::PathBuf {
 
 #[test]
 fn loads_skyrim_nif_with_transform_and_geometry() {
+    let preview = viewer_scene::load_preview("nif", &build_skyrim_mesh_nif()).unwrap();
+    assert!(preview.nodes.iter().skip(1).all(|n| n.name.is_none()));
+    assert!(preview.warnings.is_empty());
+    let mut oversized = build_skyrim_mesh_nif();
+    let count = oversized.iter().position(|&v| v == b'\n').unwrap() + 10;
+    oversized[count..count + 4].fill(255);
+    assert!(viewer_scene::load_preview("nif", &oversized).is_err());
+    assert_eq!(
+        viewer_scene::load_preview("nif", &build_skyrim_mesh_nif())
+            .unwrap()
+            .meshes
+            .len(),
+        1
+    );
     let path = temp_path("skyrim_mesh.nif");
     std::fs::write(&path, build_skyrim_mesh_nif()).unwrap();
     let scene = viewer_scene::load(&path).unwrap();

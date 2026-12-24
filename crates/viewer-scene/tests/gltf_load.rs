@@ -189,6 +189,13 @@ fn two_node_glb_reparents_child_under_its_parent() {
 
 #[test]
 fn loads_glb_mesh_material_animation() {
+    assert_eq!(
+        viewer_scene::load_preview("glb", &build_cube_glb(true))
+            .unwrap()
+            .meshes
+            .len(),
+        1
+    );
     let path = write_temp("cube.glb", &build_cube_glb(true));
     let scene = viewer_scene::load(&path).unwrap();
     assert_eq!(scene.meshes.len(), 1);
@@ -581,13 +588,13 @@ fn loads_skinned_spec_gloss_glb() {
     assert!((pos[1][0] - 2.0).abs() < 1e-5, "{pos:?}"); // 1 + 1
 }
 
-/// Field verification against the real Bee.glb (author's Desktop;
+/// Field verification against the real Bee.glb (optional fixture;
 /// auto-skips when absent): 107-joint skeleton, 3 animation clips, and
 /// spec-gloss materials whose diffuse textures must land in
 /// base_color_texture.
 #[test]
 fn loads_real_bee_glb() {
-    let p = std::path::Path::new(r"C:\Users\Steven\Desktop\Bee.glb");
+    let p = std::path::Path::new("../../local-models/Bee.glb");
     if !p.exists() {
         eprintln!("skipping: Bee.glb absent");
         return;
@@ -624,13 +631,13 @@ fn loads_real_bee_glb() {
     );
 }
 
-/// Field check on the real Bee.glb (author's Desktop; auto-skips): the
+/// Field check on the real Bee.glb (optional fixture; auto-skips): the
 /// spec-gloss materials must be CONVERTED — metallic-roughness textures
 /// baked with sane roughness (no near-mirror blowout) and the diffuse
 /// texture carried into base color.
 #[test]
 fn bee_spec_gloss_is_converted() {
-    let p = std::path::Path::new(r"C:\Users\Steven\Desktop\Bee.glb");
+    let p = std::path::Path::new("../../local-models/Bee.glb");
     if !p.exists() {
         eprintln!("skipping: Bee.glb absent");
         return;

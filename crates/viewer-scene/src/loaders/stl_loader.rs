@@ -18,10 +18,14 @@ use crate::scene::{Mesh, Scene};
 
 pub fn load(path: &Path) -> Result<Scene, LoadError> {
     let bytes = std::fs::read(path)?;
-    let tris = if is_binary(&bytes) {
-        parse_binary(&bytes)?
+    from_bytes(path, &bytes)
+}
+
+pub(super) fn from_bytes(path: &Path, bytes: &[u8]) -> Result<Scene, LoadError> {
+    let tris = if is_binary(bytes) {
+        parse_binary(bytes)?
     } else {
-        parse_ascii(&bytes)?
+        parse_ascii(bytes)?
     };
     // An STL with zero facets is almost certainly a truncated or corrupt
     // file rather than a legitimate empty model — reject it explicitly.
@@ -39,7 +43,7 @@ pub fn load(path: &Path) -> Result<Scene, LoadError> {
     // STL carries no material info; give the mesh the default PBR gray.
     scene.materials.push(crate::scene::Material::default_pbr());
     // Triangle soup: 9 floats (3 vertices) per facet, no index buffer.
-    let mut positions = Vec::with_capacity(tris.len() * 9);
+    let mut positions = Vec::with_capacity(tris.len() * 3);
     for t in &tris {
         for v in [t.a, t.b, t.c] {
             positions.push(v);

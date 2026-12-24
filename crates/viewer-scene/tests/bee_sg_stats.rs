@@ -5,7 +5,7 @@
 #[test]
 #[ignore = "texture diagnostic; --ignored --nocapture"]
 fn bee_sg_texture_stats() {
-    let path = r"C:\Users\Steven\Desktop\Bee.glb";
+    let path = "../../local-models/Bee.glb";
     let bytes = std::fs::read(path).expect("read glb");
     eprintln!("file size: {}", bytes.len());
     // Sanity: the first PNG signature PowerShell found.

@@ -17,9 +17,8 @@
 //!     <item objectid transform?>  -- placements of objects in the scene
 //! ```
 //!
-//! Deliberately simplified versus the full spec: item `transform` matrices
-//! are honored but object-level components and production extensions are
-//! not, and materials are color-only (3MF has no metallic/roughness).
+//! Previews honor TRS build placements, rejecting unsupported components.
+//! The ordinary viewer retains its warning for ignored item transforms.
 
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
@@ -75,6 +74,7 @@ struct MatGroup {
 /// A `<build><item>`: one placement of an object into the scene.
 struct Item {
     objectid: u32,
+    transform: Trs,
 }
 
 /// Everything extracted from the XML before scene building.
@@ -84,6 +84,7 @@ struct Model {
     obj_ids: HashMap<u32, usize>,
     groups: Vec<MatGroup>,
     items: Vec<Item>,
+    preview_placement_limit: Option<usize>,
     warnings: Vec<String>,
 }
 
@@ -93,13 +94,15 @@ pub fn load(path: &Path) -> Result<Scene, LoadError> {
         zip::ZipArchive::new(file).map_err(|e| bad(&format!("not a valid 3MF package: {e}")))?;
     let member = find_model_part(&mut archive)?;
     let data = read_member(&mut archive, &member)?;
-    let model = parse_model(&data)?;
+    let model = parse_model(&data, None)?;
     build_scene(model, path)
 }
 
 /// The canonical model part first (case-insensitive), else any `*.model`
 /// stored under `3D/`.
-fn find_model_part(archive: &mut zip::ZipArchive<std::fs::File>) -> Result<String, LoadError> {
+fn find_model_part(
+    archive: &mut zip::ZipArchive<impl Read + std::io::Seek>,
+) -> Result<String, LoadError> {
     let names: Vec<String> = archive.file_names().map(str::to_owned).collect();
     if let Some(exact) = names.iter().find(|n| n.eq_ignore_ascii_case(CORE_MODEL)) {
         return Ok(exact.clone());
@@ -117,6 +120,41 @@ fn find_model_part(archive: &mut zip::ZipArchive<std::fs::File>) -> Result<Strin
             "no 3D model part found in archive (expected {CORE_MODEL})"
         ))
     })
+}
+
+pub(super) fn preview(bytes: &[u8]) -> Result<Scene, LoadError> {
+    // A ZIP64 directory can declare millions of entries before the first
+    // member is read. A preview never needs ZIP64 sizes or entry counts.
+    let tail = &bytes[bytes.len().saturating_sub(65535 + 22 + 20)..];
+    if tail.windows(4).any(|w| w == b"PK\x06\x07") {
+        return Err(bad("ZIP64 preview unsupported"));
+    }
+    let mut archive =
+        zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|_| bad("invalid ZIP"))?;
+    let name = find_model_part(&mut archive)?;
+    let member = archive
+        .by_name(&name)
+        .map_err(|_| bad("missing model part"))?;
+    let limit = super::PREVIEW_LIMIT as u64;
+    let declared = member.size();
+    if declared > limit {
+        return Err(bad("oversized model part"));
+    }
+    let mut data = Vec::new();
+    member.take(declared + 1).read_to_end(&mut data)?;
+    if data.len() as u64 != declared {
+        return Err(bad("model part size mismatch"));
+    }
+    const MAX_PREVIEW_PLACEMENTS: usize = 4096;
+    let mut model = parse_model(&data, Some(MAX_PREVIEW_PLACEMENTS))?;
+    // Avoid cloning all vertices per material and long object names per instance.
+    for obj in &mut model.objects {
+        obj.name = None;
+        for tri in &mut obj.tris {
+            tri.mat = None;
+        }
+    }
+    build_scene(model, Path::new("preview"))
 }
 
 fn read_member(
@@ -193,6 +231,13 @@ fn opt_u32(e: &BytesStart, key: &[u8], elem: &str, label: &str) -> Result<Option
 /// `<object id name?>` start: append an empty RawObject and remember its
 /// slot so nested vertex/triangle handlers know where to write.
 fn register_object(e: &BytesStart, model: &mut Model) -> Result<usize, LoadError> {
+    // Until <build> is known, every object is a potential implicit placement.
+    if model
+        .preview_placement_limit
+        .is_some_and(|max| model.objects.len() >= max)
+    {
+        return Err(bad("preview placement limit exceeded"));
+    }
     let id = opt_u32(e, b"id", "object", "id")?;
     let name = attr(e, b"name")?;
     let idx = model.objects.len();
@@ -312,21 +357,115 @@ fn on_base(e: &BytesStart, model: &mut Model, ctx: &Ctx) -> Result<(), LoadError
     Ok(())
 }
 
-/// `<item objectid>` inside `<build>`: one scene placement. Per-item
-/// `transform` matrices are not supported (warned once per file, since
-/// many writers emit identity transforms anyway).
+/// Previews apply supported build-item transforms. The ordinary viewer
+/// warns and uses identity for each transformed item.
+fn placement(text: &str) -> Result<Trs, LoadError> {
+    // 3MF uses row vectors. Its three basis rows become glam columns.
+    let invalid = || bad("unsupported build transform");
+    let mut words = text.split_whitespace();
+    let mut v = [0f32; 12];
+    for x in &mut v {
+        *x = words
+            .next()
+            .ok_or_else(invalid)?
+            .parse()
+            .map_err(|_| invalid())?;
+        if !x.is_finite() {
+            return Err(invalid());
+        }
+    }
+    if words.next().is_some() {
+        return Err(invalid());
+    }
+    let mut axes = glam::Mat3::from_cols_array(v[..9].try_into().unwrap());
+    let mut scale = glam::Vec3::new(
+        axes.x_axis.length(),
+        axes.y_axis.length(),
+        axes.z_axis.length(),
+    );
+    if !scale.is_finite() || scale.min_element() == 0. {
+        return Err(invalid());
+    }
+    if axes.determinant() < 0. {
+        scale.x = -scale.x;
+    }
+    axes.x_axis /= scale.x;
+    axes.y_axis /= scale.y;
+    axes.z_axis /= scale.z;
+    if !(axes.transpose() * axes).abs_diff_eq(glam::Mat3::IDENTITY, 1e-5)
+        || axes.determinant() <= 0.
+    {
+        return Err(invalid());
+    }
+    Ok(Trs {
+        translation: glam::Vec3::from_slice(&v[9..]),
+        rotation: glam::Quat::from_mat3(&axes).normalize(),
+        scale,
+    })
+}
+
 fn on_item(e: &BytesStart, model: &mut Model, ctx: &Ctx) -> Result<(), LoadError> {
     if !ctx.in_build {
         return Ok(());
     }
-    let objectid = req_u32(e, b"objectid", "item", "objectid")?;
-    if attr(e, b"transform")?.is_some() {
-        model
-            .warnings
-            .push("3MF build item transform is not supported and was ignored".into());
+    if model
+        .preview_placement_limit
+        .is_some_and(|max| model.items.len() >= max)
+    {
+        return Err(bad("preview placement limit exceeded"));
     }
-    model.items.push(Item { objectid });
+    let preview = model.preview_placement_limit.is_some();
+    let objectid = req_u32(e, b"objectid", "item", "objectid")?;
+    if preview && attr(e, b"path")?.is_some() {
+        return Err(bad("external build item"));
+    }
+    let mut transform = Trs::identity();
+    if let Some(raw) = attr(e, b"transform")? {
+        if preview {
+            transform = placement(&raw)?;
+        } else {
+            model
+                .warnings
+                .push("3MF build item transform is not supported and was ignored".into());
+        }
+    }
+    model.items.push(Item {
+        objectid,
+        transform,
+    });
     Ok(())
+}
+
+#[cfg(test)]
+mod placement_tests {
+    use super::*;
+
+    fn check_budget(xml: &[u8], budget: usize) {
+        assert!(parse_model(xml, None).is_ok());
+        let err = parse_model(xml, Some(budget))
+            .err()
+            .expect("expected early rejection");
+        assert!(err.to_string().contains("preview placement limit"), "{err}");
+    }
+
+    #[test]
+    fn accepts_exact_budget() {
+        let xml = br#"<model><object id="1"/><build><item objectid="1"/></build></model>"#;
+        assert!(parse_model(xml, Some(1)).is_ok());
+    }
+
+    #[test]
+    fn rejects_repeated_items_during_parsing() {
+        check_budget(br#"<model><object id="1"/><build><item objectid="1"/><item objectid="1"></item></build><component/></model>"#, 1);
+    }
+
+    #[test]
+    fn rejects_implicit_placements_during_parsing() {
+        check_budget(
+            br#"<model><object id="1"></object><object id="2"/><component/></model>"#,
+            1,
+        );
+    }
 }
 
 /// Stream the model part with quick-xml, maintaining Ctx as a small state
@@ -334,13 +473,15 @@ fn on_item(e: &BytesStart, model: &mut Model, ctx: &Ctx) -> Result<(), LoadError
 /// and clear flags as they open and close; leaf elements (vertex/triangle/
 /// base/item) are handled on Start or Empty. Everything unrecognized is
 /// skipped, which is what makes the loader tolerant of 3MF extensions.
-fn parse_model(data: &[u8]) -> Result<Model, LoadError> {
+fn parse_model(data: &[u8], preview_limit: Option<usize>) -> Result<Model, LoadError> {
+    let preview = preview_limit.is_some();
     let mut reader = quick_xml::Reader::from_reader(data);
     let mut model = Model {
         objects: vec![],
         obj_ids: HashMap::new(),
         groups: vec![],
         items: vec![],
+        preview_placement_limit: preview_limit,
         warnings: vec![],
     };
     let mut ctx = Ctx {
@@ -373,6 +514,7 @@ fn parse_model(data: &[u8]) -> Result<Model, LoadError> {
                 b"triangle" => on_triangle(&e, &mut model, &ctx)?,
                 b"base" => on_base(&e, &mut model, &ctx)?,
                 b"item" => on_item(&e, &mut model, &ctx)?,
+                b"component" if preview => return Err(bad("unsupported component instance")),
                 _ => {}
             },
             Event::Empty(e) => match e.name().local_name().as_ref() {
@@ -386,6 +528,7 @@ fn parse_model(data: &[u8]) -> Result<Model, LoadError> {
                 b"triangle" => on_triangle(&e, &mut model, &ctx)?,
                 b"base" => on_base(&e, &mut model, &ctx)?,
                 b"item" => on_item(&e, &mut model, &ctx)?,
+                b"component" if preview => return Err(bad("unsupported component instance")),
                 _ => {}
             },
             Event::End(e) => match e.name().local_name().as_ref() {
@@ -475,6 +618,7 @@ fn build_scene(model: Model, path: &Path) -> Result<Scene, LoadError> {
         groups,
         mut items,
         mut warnings,
+        ..
     } = model;
 
     // An empty <build> falls back to instancing every object in resource order.
@@ -486,7 +630,10 @@ fn build_scene(model: Model, path: &Path) -> Result<Scene, LoadError> {
         }
         items = ids
             .into_iter()
-            .map(|(_, id)| Item { objectid: id })
+            .map(|(_, id)| Item {
+                objectid: id,
+                transform: Trs::identity(),
+            })
             .collect();
     }
     let mut resolved_items: Vec<usize> = Vec::with_capacity(items.len());
@@ -579,8 +726,8 @@ fn build_scene(model: Model, path: &Path) -> Result<Scene, LoadError> {
     if scene.meshes.is_empty() {
         return Err(bad("no mesh found in model part"));
     }
-    for &oi in &resolved_items {
-        let node = scene.add_node(scene.root, Trs::identity(), objects[oi].name.clone());
+    for (&oi, item) in resolved_items.iter().zip(items) {
+        let node = scene.add_node(scene.root, item.transform, objects[oi].name.clone());
         scene.nodes[node].meshes = built[&oi].clone();
     }
     scene.warnings = warnings;

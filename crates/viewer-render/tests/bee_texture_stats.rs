@@ -3,7 +3,7 @@
 #[test]
 #[ignore = "GPU-independent texture diagnostic; --ignored --nocapture"]
 fn bee_texture_bake_stats() {
-    let p = std::path::Path::new(r"C:\Users\Steven\Desktop\Bee.glb");
+    let p = std::path::Path::new("../../local-models/Bee.glb");
     if !p.exists() {
         eprintln!("skipping");
         return;

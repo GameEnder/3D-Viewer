@@ -23,6 +23,58 @@ fn srgb_to_linear(c: f32) -> f32 {
     }
 }
 
+#[cfg(test)]
+#[test]
+fn face_budget_counts_unicode_separators_and_skips_lines() {
+    let data = "l 1 2 3 4 5\nf\u{2003}1\u{2003}2 3 4\n";
+    assert!(geometry_lines(data, 3).is_err());
+    assert_eq!(
+        geometry_lines(data, 4).unwrap(),
+        "f\u{2003}1\u{2003}2 3 4\n"
+    );
+}
+
+// Use the same line and Unicode word boundaries as tobj. Keep only geometry:
+// tobj treats long `l` records as polygons even with ignore_lines enabled.
+fn geometry_lines(text: &str, mut corners: usize) -> Result<String, LoadError> {
+    let mut output = String::new();
+    let mut vertices = 6_000_000usize;
+    for line in text.lines() {
+        let mut tokens = line.split_whitespace();
+        match tokens.next() {
+            Some("f") => {
+                corners = corners
+                    .checked_sub(tokens.count())
+                    .ok_or_else(super::invalid_preview)?
+            }
+            Some("v" | "vt" | "vn") => {
+                vertices = vertices.checked_sub(1).ok_or_else(super::invalid_preview)?
+            }
+            _ => continue,
+        }
+        output.push_str(line);
+        output.push('\n');
+    }
+    Ok(output)
+}
+
+pub(super) fn preview(bytes: &[u8]) -> Result<Scene, LoadError> {
+    let text = std::str::from_utf8(bytes).map_err(|_| super::invalid_preview())?;
+    let geometry = geometry_lines(text, 6_000_000)?;
+    let (models, _) = tobj::load_obj_buf(
+        &mut geometry.as_bytes(),
+        &tobj::LoadOptions {
+            single_index: true,
+            triangulate: true,
+            ignore_points: true,
+            ignore_lines: true,
+        },
+        |_| Ok(Default::default()),
+    )
+    .map_err(|_| super::invalid_preview())?;
+    build(Path::new("preview"), models, vec![])
+}
+
 pub fn load(path: &Path) -> Result<Scene, LoadError> {
     // `single_index` flattens OBJ's separate position/normal/UV indices
     // into one index list (matching our Mesh layout, which has a single
@@ -45,6 +97,14 @@ pub fn load(path: &Path) -> Result<Scene, LoadError> {
         format: "OBJ",
         detail: format!("MTL: {e}"),
     })?;
+    build(path, models, materials)
+}
+
+fn build(
+    path: &Path,
+    models: Vec<tobj::Model>,
+    materials: Vec<tobj::Material>,
+) -> Result<Scene, LoadError> {
     let name = path
         .file_name()
         .map(|s| s.to_string_lossy().into_owned())

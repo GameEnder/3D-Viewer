@@ -2,7 +2,7 @@
 //! Diagnostic for the Bee.glb scale + animation report: renders the bee
 //! headlessly (bind pose and mid-animation), checks pixel coverage, and
 //! verifies the skinning math produces sane positions at both times.
-//! Auto-skips when the author's Desktop file is absent.
+//! Auto-skips when the optional model file is absent.
 
 use std::sync::Arc;
 
@@ -35,7 +35,7 @@ fn default_rig() -> [viewer_render::LightInput; 3] {
 #[test]
 #[ignore = "GPU diagnostic; run with --ignored --nocapture"]
 fn bee_scale_and_skinning_diag() {
-    let path = std::path::Path::new(r"C:\Users\Steven\Desktop\Bee.glb");
+    let path = std::path::Path::new("../../local-models/Bee.glb");
     if !path.exists() {
         eprintln!("skipping: Bee.glb absent");
         return;

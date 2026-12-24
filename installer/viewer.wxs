@@ -20,11 +20,14 @@
   installed exe.
 -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <?define Provider = "{3F510E75-87DB-45ED-98D3-A4001B9D6C43}" ?>
+  <?define ThumbnailIID = "{E357FCCD-A995-4576-B01F-234630154E96}" ?>
+  <?define ModelTypes = "GLB;GLTF;OBJ;STL;PLY;3MF;FBX;NIF;MA" ?>
   <Product Id="*"
            Name="3D Viewer"
            Language="1033"
            Version="$(var.ProductVersion)"
-           Manufacturer="Steven"
+           Manufacturer="3D Viewer Contributors"
            UpgradeCode="BA523D5F-0C43-41E4-9984-CCDC42D490DF">
     <Package InstallerVersion="200"
              Compressed="yes"
@@ -40,6 +43,24 @@
     <Icon Id="app.ico" SourceFile="$(var.RepoRoot)\crates\viewer-app\resources\app.ico" />
     <Property Id="ARPPRODUCTICON" Value="app.ico" />
 
+    <!-- Component conditions govern first install, but MSI also removes
+         registry rows for previously installed components on uninstall.
+         If another provider has taken over, redirect that row into our
+         private namespace for both removal and repair. The private prefix
+         otherwise expands to nothing. Never interpolate registry data into
+         a key. A preceding version's own CLSID is safe to reclaim. -->
+    <?foreach Ext in $(var.ModelTypes) ?>
+      <Property Id="HANDLER_$(var.Ext)" Secure="yes">
+        <RegistrySearch Id="Find$(var.Ext)" Root="HKLM" Win64="yes"
+                        Key="Software\Classes\.$(var.Ext)\ShellEx\$(var.ThumbnailIID)"
+                        Type="raw" />
+      </Property>
+      <SetProperty Id="Guard$(var.Ext)" Value="3DViewer.Rust\Preserved\"
+                   Before="CostFinalize" Sequence="execute">
+        HANDLER_$(var.Ext) AND NOT (HANDLER_$(var.Ext) ~= "$(var.Provider)")
+      </SetProperty>
+    <?endforeach?>
+
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder">
         <Directory Id="INSTALLDIR" Name="3D Viewer">
@@ -50,6 +71,28 @@
                   Source="$(var.RepoRoot)\target\release\viewer.exe"
                   KeyPath="yes" />
           </Component>
+
+          <Component Id="ThumbnailProvider" Guid="*" Win64="yes">
+            <File Id="viewer_thumbnail.dll" KeyPath="yes"
+                  Source="$(var.RepoRoot)\target\release\viewer_thumbnail.dll" />
+            <!-- Repair may have written a redirected row even if its
+                 competitor is gone by uninstall. Clean only our reserved
+                 scratch subtree, independently of all handler searches. -->
+            <RemoveRegistryKey Root="HKLM" Key="Software\3DViewer.Rust\Preserved"
+                               Action="removeOnUninstall" />
+            <RegistryKey Root="HKLM" Key="Software\Classes\CLSID\$(var.Provider)\InprocServer32">
+              <RegistryValue Type="string" Value="[#viewer_thumbnail.dll]" />
+              <RegistryValue Name="ThreadingModel" Type="string" Value="Apartment" />
+            </RegistryKey>
+          </Component>
+          <?foreach Ext in $(var.ModelTypes) ?>
+            <Component Id="Thumbnail$(var.Ext)" Guid="*" Win64="yes">
+              <Condition>NOT HANDLER_$(var.Ext) OR HANDLER_$(var.Ext) ~= "$(var.Provider)"</Condition>
+              <RegistryValue Root="HKLM" KeyPath="yes" Type="string"
+                             Key="Software\[Guard$(var.Ext)]Classes\.$(var.Ext)\ShellEx\$(var.ThumbnailIID)"
+                             Value="$(var.Provider)" />
+            </Component>
+          <?endforeach?>
 
           <!-- Machine-wide ProgID registration. -->
           <Component Id="ProgIdReg" Guid="64D0D635-C22F-4847-A19D-4792576D513A" Win64="yes">
@@ -117,6 +160,10 @@
 
     <Feature Id="Main" Level="1" Title="3D Viewer" Absent="disallow">
       <ComponentRef Id="ViewerExe" />
+      <ComponentRef Id="ThumbnailProvider" />
+      <?foreach Ext in $(var.ModelTypes) ?>
+        <ComponentRef Id="Thumbnail$(var.Ext)" />
+      <?endforeach?>
       <ComponentRef Id="ProgIdReg" />
       <ComponentRef Id="ExtensionsReg" />
       <ComponentRef Id="StartMenuShortcut" />

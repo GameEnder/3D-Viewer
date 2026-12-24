@@ -61,8 +61,72 @@ const MODEL_ONE_TRIANGLE_RED: &str = r##"<?xml version="1.0" encoding="UTF-8"?>
   </build>
 </model>
 "##;
+fn package_bytes(xml: &str) -> Vec<u8> {
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    zip.start_file("3D/3dmodel.model", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(xml.as_bytes()).unwrap();
+    zip.finish().unwrap().into_inner()
+}
+
+#[test]
+fn preview_places_build_instances_and_rejects_unrepresentable_transforms() {
+    let xml = MODEL_ONE_TRIANGLE_RED.replace(
+        "</build>",
+        r#"<item objectid="1" transform="0 2 0 -3 0 0 0 0 1 24 5 6"/></build>"#,
+    );
+    let scene = viewer_scene::load_preview("3mf", &package_bytes(&xml)).unwrap();
+    assert_eq!(scene.nodes[1].meshes, scene.nodes[2].meshes);
+    let t = &scene.nodes[2].transform;
+    assert_eq!(t.translation.to_array(), [24., 5., 6.]);
+    assert!((t.rotation * (t.scale * glam::Vec3::X) - glam::Vec3::Y * 2.).length() < 1e-5);
+    for bad in [
+        "1 1 0 0 1 0 0 0 1 0 0 0",
+        "NaN 0 0 0 1 0 0 0 1 0 0 0",
+        "1 2",
+    ] {
+        let invalid = xml.replace("0 2 0 -3 0 0 0 0 1 24 5 6", bad);
+        assert!(viewer_scene::load_preview("3mf", &package_bytes(&invalid)).is_err());
+    }
+    for invalid in [
+        xml.replace(
+            "<item ",
+            r#"<item xmlns:p="urn:test" p:path="/3D/other.model" "#,
+        ),
+        xml.replace(
+            "</object>",
+            r#"<components><component objectid="1"/></components></object>"#,
+        ),
+    ] {
+        assert!(viewer_scene::load_preview("3mf", &package_bytes(&invalid)).is_err());
+    }
+}
+
+#[test]
+fn ordinary_3mf_keeps_transform_warning() {
+    let path = std::env::temp_dir().join("viewer-3mf-ordinary-transform.3mf");
+    let xml =
+        MODEL_ONE_TRIANGLE_RED.replace("<item ", r#"<item transform="1 0 0 0 1 0 0 0 1 22 0 0" "#);
+    write_zip(&path, "3D/3dmodel.model", &xml);
+    let scene = viewer_scene::load(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(scene.nodes[1].transform, viewer_scene::Trs::identity());
+    assert!(scene.warnings.iter().any(|s| s.contains("transform")));
+}
+
 #[test]
 fn loads_minimal_3mf_one_triangle_red_base_material() {
+    let mut package = package_bytes(MODEL_ONE_TRIANGLE_RED);
+    assert_eq!(
+        viewer_scene::load_preview("3mf", &package)
+            .unwrap()
+            .meshes
+            .len(),
+        1
+    );
+    let directory = package.windows(4).position(|s| s == b"PK\x01\x02").unwrap();
+    package[directory + 24..directory + 28].copy_from_slice(&100_000_000u32.to_le_bytes());
+    assert!(viewer_scene::load_preview("3mf", &package).is_err());
     let dir = std::env::temp_dir().join("viewer-3mf-tests");
     std::fs::create_dir_all(&dir).unwrap();
     let p = dir.join("t.3mf");

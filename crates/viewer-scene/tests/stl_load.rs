@@ -37,6 +37,13 @@ endsolid test
 
 #[test]
 fn loads_binary_and_ascii_stl() {
+    assert_eq!(
+        viewer_scene::load_preview("stl", &binary_stl_one_triangle())
+            .unwrap()
+            .meshes
+            .len(),
+        1
+    );
     let dir = std::env::temp_dir().join("viewer-stl-tests");
     std::fs::create_dir_all(&dir).unwrap();
     let bin = dir.join("t.stl");

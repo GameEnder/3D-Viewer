@@ -193,7 +193,7 @@ pub mod imp {
     /// `CALLBACK(HWND, HINSTANCE, LPSTR, int)`), so the old
     /// `rundll32 shell32.dll,SHChangeNotify ...` trick silently did nothing.
     /// The signature has been frozen since Windows 95.
-    fn notify_explorer() {
+    pub(crate) fn notify_explorer() {
         const SHCNE_ASSOCCHANGED: u32 = 0x0800_0000;
         const SHCNF_FLUSH: u32 = 0x0000_1000;
         #[link(name = "shell32")]

@@ -2,7 +2,7 @@
 
 - **Date:** 2026-10-11
 - **Status:** Approved in chat; pending user review
-- **Target repo:** `H:\Coding Projects\3D-Viewer`
+- **Target repo:** `3D-Viewer`
 
 ## 1. Background — how Microsoft 3D Viewer works
 

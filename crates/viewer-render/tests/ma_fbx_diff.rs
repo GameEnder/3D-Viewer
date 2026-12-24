@@ -2,7 +2,7 @@
 //! Diagnostic: render the same model loaded from .ma and from .fbx with
 //! identical camera + lighting, then compare the images band-by-band
 //! (bottom = soil, middle = vase, top = plant) to localize display
-//! differences. Auto-skips when the author's Desktop files are absent.
+//! differences. Auto-skips when the optional model files are absent.
 
 use std::sync::Arc;
 
@@ -98,12 +98,12 @@ fn band_stats(img: &image::RgbaImage, y0: u32, y1: u32) -> (usize, f32) {
 #[test]
 #[ignore = "GPU render diagnostic (like the calibration suite); run with \
             `cargo test -p viewer-render --test ma_fbx_diff -- --ignored --nocapture`. \
-            Auto-skips without the author's Desktop files."]
+            Auto-skips without the optional model files."]
 fn ma_vs_fbx_render_diff() {
-    let fbx_path = std::path::Path::new(r"C:\Users\Steven\Desktop\plant_small.fbx");
-    let ma_path = std::path::Path::new(r"C:\Users\Steven\Desktop\plant_small.ma");
+    let fbx_path = std::path::Path::new("../../local-models/plant_small.fbx");
+    let ma_path = std::path::Path::new("../../local-models/plant_small.ma");
     if !fbx_path.exists() || !ma_path.exists() {
-        eprintln!("skipping: desktop files absent");
+        eprintln!("skipping: optional models absent");
         return;
     }
     let fbx = Arc::new(viewer_scene::load(fbx_path).expect("fbx loads"));
@@ -119,7 +119,7 @@ fn ma_vs_fbx_render_diff() {
     let (device, queue) =
         pollster::block_on(adapter.request_device(&Default::default())).expect("device");
 
-    let dir = std::env::temp_dir().join("opencode");
+    let dir = std::env::temp_dir().join("3d-viewer-tests");
     let _ = std::fs::create_dir_all(&dir);
     let fbx_img = render_scene_png(&device, &queue, fbx, &dir.join("plant_fbx.png"));
     let ma_img = render_scene_png(&device, &queue, ma, &dir.join("plant_ma.png"));
